@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>NEON BREAK | まかせるAI PLAY</title>
+<style>
+  html,body{margin:0;padding:0;background:#07080d;height:100%;overflow:hidden;
+    font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    -webkit-user-select:none;user-select:none;touch-action:none}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  canvas{background:#07080d;touch-action:none}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv" width="480" height="720"></canvas></div>
+<script>
+(()=>{
+const W=480,H=720,cv=document.getElementById('cv'),g=cv.getContext('2d');
+// レイアウト：縦に最大化
+function fit(){const s=Math.min(innerWidth/W,innerHeight/H);
+  cv.style.width=(W*s)+'px';cv.style.height=(H*s)+'px';}
+addEventListener('resize',fit);fit();
+
+// サウンド（WebAudio・短いビープ）
+let AC=null;
+function beep(f,d,v){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+  const o=AC.createOscillator(),gn=AC.createGain();o.type='square';o.frequency.value=f;
+  gn.gain.setValueAtTime(v||0.05,AC.currentTime);
+  gn.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+(d||0.08));
+  o.connect(gn);gn.connect(AC.destination);o.start();o.stop(AC.currentTime+(d||0.08));}catch(e){}}
+
+// 状態
+const COLORS=['#00e5ff','#ff2d95','#ffd400','#7cff4f','#b06bff'];
+let state='title'; // title|play|over|clear
+let score=0,hi=0,lives=3,level=1;
+let paddle={x:W/2,w:88,h:14,y:H-70};
+let ball={x:W/2,y:H-100,vx:3.2,vy:-4.2,r:7};
+let bricks=[];
+
+function buildBricks(){
+  bricks=[];
+  const rows=3+Math.min(level-1,3),cols=7,bw=56,bh=20,gap=6;
+  const ox=(W-(cols*bw+(cols-1)*gap))/2, oy=90;
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)
+    bricks.push({x:ox+c*(bw+gap),y:oy+r*(bh+gap),w:bw,h:bh,c:COLORS[(r+level-1)%COLORS.length],hp:1});
+}
+function resetBall(){ball.x=paddle.x;ball.y=paddle.y-20;
+  const sp=4.2+level*0.5,a=-Math.PI/2+(Math.random()*0.6-0.3);
+  ball.vx=Math.cos(a)*sp;ball.vy=Math.sin(a)*sp;}
+function startGame(){score=0;lives=3;level=1;buildBricks();resetBall();state='play';beep(660,0.1);}
+function nextLevel(){level++;buildBricks();resetBall();state='play';beep(880,0.15,0.07);}
+
+// 操作：指でなぞる／マウス／キーボード
+let dragging=false;
+function pointerX(e){const r=cv.getBoundingClientRect(),s=W/r.width;
+  const cx=(e.touches?e.touches[0].clientX:e.clientX);
+  return (cx-r.left)*s;}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();
+  if(state==='title'){startGame();return}
+  if(state==='over'||state==='clear'){startGame();return}
+  dragging=true;paddle.x=pointerX(e);});
+cv.addEventListener('pointermove',e=>{e.preventDefault();
+  if(dragging&&state==='play')paddle.x=pointerX(e);});
+addEventListener('pointerup',()=>dragging=false);
+addEventListener('keydown',e=>{
+  if(state!=='play'&&(e.code==='Space'||e.code==='Enter')){startGame();return}
+  if(e.code==='ArrowLeft')paddle.x-=36;
+  if(e.code==='ArrowRight')paddle.x+=36;});
+
+// 衝突
+function step(){
+  if(state!=='play')return;
+  paddle.x=Math.max(paddle.w/2,Math.min(W-paddle.w/2,paddle.x));
+  ball.x+=ball.vx;ball.y+=ball.vy;
+  if(ball.x<ball.r){ball.x=ball.r;ball.vx*=-1;beep(300,0.05)}
+  if(ball.x>W-ball.r){ball.x=W-ball.r;ball.vx*=-1;beep(300,0.05)}
+  if(ball.y<ball.r+40){ball.y=ball.r+40;ball.vy*=-1;beep(300,0.05)}
+  // パドル
+  const py=paddle.y-paddle.h/2;
+  if(ball.vy>0&&ball.y+ball.r>=py&&ball.y+ball.r<=py+paddle.h+10&&
+     Math.abs(ball.x-paddle.x)<=paddle.w/2+ball.r){
+    const hit=(ball.x-paddle.x)/(paddle.w/2);
+    const sp=Math.hypot(ball.vx,ball.vy);
+    const a=-Math.PI/2+hit*1.05;
+    ball.vx=Math.cos(a)*sp;ball.vy=Math.sin(a)*sp;
+    ball.y=py-ball.r;beep(500,0.06);
+  }
+  // ブロック
+  for(const b of bricks){
+    if(b.hp<=0)continue;
+    if(ball.x+ball.r>b.x&&ball.x-ball.r<b.x+b.w&&ball.y+ball.r>b.y&&ball.y-ball.r<b.y+b.h){
+      b.hp=0;score+=10;
+      const bx=Math.min(Math.abs(ball.x-b.x),Math.abs(ball.x-b.x-b.w));
+      const by=Math.min(Math.abs(ball.y-b.y),Math.abs(ball.y-b.y-b.h));
+      if(bx<by)ball.vx*=-1;else ball.vy*=-1;
+      beep(900,0.07,0.06);
+      break;
+    }
+  }
+  if(bricks.every(b=>b.hp<=0)){state='clear';beep(1200,0.2,0.08)}
+  // 落下
+  if(ball.y>H+20){lives--;beep(160,0.25,0.08);
+    if(lives<=0){state='over';if(score>hi)hi=score;}
+    else resetBall();}
+}
+
+// 描画
+function draw(){
+  g.fillStyle='#07080d';g.fillRect(0,0,W,H);
+  // スコア
+  g.fillStyle='#9aa3b2';g.font='bold 14px sans-serif';g.textAlign='left';
+  g.fillText('SCORE '+score,14,28);
+  g.textAlign='right';g.fillText('HI '+hi,W-14,28);
+  g.fillText('LV '+level,W-14,50);
+  g.textAlign='center';
+  for(let i=0;i<lives;i++){g.fillStyle='#ff2d95';g.beginPath();
+    g.arc(20+i*20,46,5,0,7);g.fill();}
+  // 枠
+  g.strokeStyle='#1d2333';g.strokeRect(6,40,W-12,H-46);
+  // ブロック
+  for(const b of bricks){if(b.hp<=0)continue;
+    g.fillStyle=b.c;g.globalAlpha=0.9;
+    g.fillRect(b.x,b.y,b.w,b.h);
+    g.globalAlpha=1;g.strokeStyle='#07080d';g.strokeRect(b.x,b.y,b.w,b.h);}
+  // パドル・ボール
+  g.fillStyle='#00e5ff';g.fillRect(paddle.x-paddle.w/2,paddle.y-paddle.h/2,paddle.w,paddle.h);
+  g.beginPath();g.arc(ball.x,ball.y,ball.r,0,7);g.fillStyle='#fff';g.fill();
+  // メッセージ
+  if(state==='title'){msg('NEON BREAK','タップ／スペースでスタート','指でなぞって操作・全ブロックを壊せ');}
+  if(state==='over'){msg('GAME OVER','SCORE '+score,'タップでリトライ');}
+  if(state==='clear'){msg('LEVEL '+level+' CLEAR!','','タップで次へ');}
+}
+function msg(a,b,c){
+  g.fillStyle='rgba(7,8,13,0.72)';g.fillRect(0,H/2-90,W,180);
+  g.fillStyle='#00e5ff';g.font='bold 36px sans-serif';g.fillText(a,W/2,H/2-20);
+  g.fillStyle='#fff';g.font='bold 20px sans-serif';if(b)g.fillText(b,W/2,H/2+20);
+  g.fillStyle='#9aa3b2';g.font='14px sans-serif';g.fillText(c,W/2,H/2+52);
+}
+loop();
+function loop(){step();draw();requestAnimationFrame(loop);}
+})();
+</script>
+</body>
+</html>
