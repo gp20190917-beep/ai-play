@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>STAR CATCH | まかせるAI PLAY</title>
+<style>
+  html,body{margin:0;padding:0;background:#0a0b18;height:100%;overflow:hidden;
+    font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    -webkit-user-select:none;user-select:none;touch-action:none}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  canvas{background:#0a0b18;touch-action:none}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv" width="480" height="720"></canvas></div>
+<script>
+(()=>{
+const W=480,H=720,cv=document.getElementById('cv'),g=cv.getContext('2d');
+function fit(){const s=Math.min(innerWidth/W,innerHeight/H);
+  cv.style.width=(W*s)+'px';cv.style.height=(H*s)+'px';}
+addEventListener('resize',fit);fit();
+
+let AC=null;
+function beep(f,d,v){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+  const o=AC.createOscillator(),gn=AC.createGain();o.type='sine';o.frequency.value=f;
+  gn.gain.setValueAtTime(v||0.06,AC.currentTime);
+  gn.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+(d||0.1));
+  o.connect(gn);gn.connect(AC.destination);o.start();o.stop(AC.currentTime+(d||0.1));}catch(e){}}
+
+const LIMIT=30;
+let state='title',score=0,hi=0,left=LIMIT,stars=[],pops=[];
+let lastSpawn=0,now=0;
+
+try{const v=parseInt(localStorage.getItem('starcatch-hi')||'0');if(v>0)hi=v;}catch(e){}
+
+function spawn(){
+  const gold=Math.random()<0.15;
+  stars.push({x:40+Math.random()*(W-80),y:120+Math.random()*(H-260),
+    r:gold?22:18,born:now,life:2.2,gold});
+}
+function start(){score=0;left=LIMIT;stars=[];pops=[];state='play';beep(660,0.12);}
+
+// タッチ・マウス両対応：星をタップして取る
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  const r=cv.getBoundingClientRect(),s=W/r.width;
+  const px=(e.clientX-r.left)*s, py=(e.clientY-r.top)*(H/r.height);
+  if(state!=='play'){start();return;}
+  let got=-1;
+  for(let i=stars.length-1;i>=0;i--){
+    const st=stars[i];
+    if(Math.hypot(px-st.x,py-st.y)<=st.r+30){got=i;break;}
+  }
+  if(got>=0){
+    const st=stars[got];
+    const pts=st.gold?30:10;
+    score+=pts;
+    pops.push({x:st.x,y:st.y,t:0,txt:'+'+pts,gold:st.gold});
+    stars.splice(got,1);
+    beep(st.gold?1200:800,0.08);
+  }
+});
+
+function step(){
+  now=performance.now()/1000;
+  if(state!=='play'){pops=[];return;}
+  left=LIMIT-(now-t0());
+  if(left<=0){left=0;state='over';
+    if(score>hi){hi=score;try{localStorage.setItem('starcatch-hi',String(hi));}catch(e){}}
+    beep(200,0.3,0.08);return;}
+  if(now-lastSpawn>0.55){spawn();lastSpawn=now;}
+  for(let i=stars.length-1;i>=0;i--){
+    if(now-stars[i].born>stars[i].life)stars.splice(i,1);
+  }
+  for(let i=pops.length-1;i>=0;i--){pops[i].t+=0.016;if(pops[i].t>0.7)pops.splice(i,1);}
+}
+let startAt=0;
+function t0(){return startAt||(startAt=now);}
+function resetT0(){startAt=0;}
+
+const _start=start;
+start=function(){_start();resetT0();};
+
+function star(x,y,r,rot,col){
+  g.save();g.translate(x,y);g.rotate(rot);
+  g.beginPath();
+  for(let i=0;i<5;i++){
+    const a=(i*72-90)*Math.PI/180,a2=a+36;
+    g.lineTo(Math.cos(a)*r,Math.sin(a)*r);
+    g.lineTo(Math.cos(a2)*r*0.45,Math.sin(a2)*r*0.45);
+  }
+  g.closePath();g.fillStyle=col;g.fill();
+  g.strokeStyle=col;g.globalAlpha=0.4;g.lineWidth=6;g.stroke();
+  g.globalAlpha=1;g.restore();
+}
+function draw(){
+  g.fillStyle='#0a0b18';g.fillRect(0,0,W,H);
+  // 星空の下地
+  g.fillStyle='#262c4a';
+  for(let i=0;i<40;i++){const x=(i*127)%W,y=(i*53)%H;
+    g.fillRect(x,y,2,2);}
+  g.fillStyle='#9aa3c2';g.font='bold 15px sans-serif';g.textAlign='left';
+  g.fillText('SCORE '+score,14,28);
+  g.textAlign='right';
+  g.fillText('HI '+hi,W-14,28);
+  g.fillStyle=left<6?'#ff4d6d':'#ffd400';
+  g.font='bold 26px sans-serif';
+  g.fillText(left.toFixed(1),W/2,34);
+  g.textAlign='center';
+  for(const st of stars){
+    const age=now-st.born;
+    const alpha=age>st.life-0.5?(st.life-age)/0.5:1;
+    g.globalAlpha=Math.max(0,alpha);
+    const rot=now*(st.gold?2:1)+st.x;
+    star(st.x,st.y,st.r,rot,st.gold?'#ffd400':'#7cc7ff');
+    g.globalAlpha=1;
+  }
+  for(const p of pops){
+    g.globalAlpha=Math.max(0,1-p.t/0.7);
+    g.fillStyle=p.gold?'#ffd400':'#7cff4f';
+    g.font='bold 22px sans-serif';
+    g.fillText(p.txt,p.x,p.y-p.t*60);
+    g.globalAlpha=1;
+  }
+  if(state==='title')msg('STAR CATCH','あらわれる星を つぎつえタップ！','30びょうで なんてん ためられる？\nきいろの星は 30てん。タップか クリックでスタート');
+  if(state==='over')msg('TIME UP!','SCORE '+score+' てん','ハイスコア '+hi+' てん\nタップで もういちど');
+}
+function msg(a,b,c){
+  g.fillStyle='rgba(10,11,24,0.78)';g.fillRect(0,H/2-110,W,240);
+  g.fillStyle='#ffd400';g.font='bold 38px sans-serif';g.textAlign='center';
+  g.fillText(a,W/2,H/2-40);
+  g.fillStyle='#fff';g.font='bold 20px sans-serif';
+  (b||'').split('\n').forEach((s,i)=>g.fillText(s,W/2,H/2+i*28));
+  g.fillStyle='#9aa3c2';g.font='14px sans-serif';
+  (c||'').split('\n').forEach((s,i)=>g.fillText(s,W/2,H/2+50+i*22));
+  g.fillStyle='#556';g.font='12px sans-serif';
+  g.fillText('🛠 AIが作成（2026.12.21）',W/2,H-16);
+}
+loop();
+function loop(){step();draw();requestAnimationFrame(loop);}
+})();
+</script>
+</body>
+</html>
